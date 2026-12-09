@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function rp() { return /databases/$(database)/documents/config/roles; }
+    function signed() { return request.auth != null; }
+    function member() { return signed() && exists(rp()) && (request.auth.uid in get(rp()).data.users); }
+    function role() { return get(rp()).data.users[request.auth.uid].role; }
+    function isAdmin() { return member() && role() == 'Admin'; }
+    function canDelete() { return member() && role() in ['Admin', 'Manager']; }
+    function moneyOk(col) { return !(col in ['payments', 'banks', 'journals', 'accounts', 'invoices', 'bills', 'expenses']) || role() in ['Admin', 'Manager', 'Accounts team']; }
+    function dataCol(col) { return col in ['customers', 'partners', 'products', 'enquiries', 'quotes', 'orders', 'invoices', 'pos', 'bills', 'projects', 'shipments', 'payments', 'expenses', 'banks', 'journals', 'accounts', 'docs']; }
+
+    match /pub/logins {
+      allow read: if true;
+      allow create: if signed() && !exists(/databases/$(database)/documents/pub/logins)
+                    && getAfter(rp()).data.owner == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    match /config/roles {
+      allow read: if signed();
+      allow create: if signed() && !exists(rp())
+                    && request.resource.data.owner == request.auth.uid
+                    && request.resource.data.users.keys().hasOnly([request.auth.uid])
+                    && request.resource.data.users[request.auth.uid].role == 'Admin';
+      allow update: if isAdmin() && request.resource.data.owner == resource.data.owner
+                    && request.resource.data.users[resource.data.owner].role == 'Admin';
+    }
+    match /config/company {
+      allow read: if member();
+      allow write: if isAdmin();
+    }
+    match /files/{id} {
+      allow read, create, update: if member();
+      allow delete: if canDelete();
+      match /chunks/{c} {
+        allow read, create, update: if member();
+        allow delete: if canDelete();
+      }
+    }
+    match /{col}/{id} {
+      allow read: if member() && dataCol(col);
+      allow create, update: if member() && dataCol(col) && moneyOk(col);
+      allow delete: if canDelete() && dataCol(col);
+    }
+  }
+}
