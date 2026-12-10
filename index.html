@@ -45,7 +45,7 @@ button:hover{background:var(--pl)}
 .lgk{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border-radius:12px;text-align:left;min-height:74px}
 .lgk span{font-size:13px;color:var(--mut,#667)}.lgk b{font-size:19px;font-variant-numeric:tabular-nums}.lgk small{font-size:12px;color:var(--mut,#667)}
 .lgk.on{outline:2px solid var(--ink)}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.pfbar{flex-wrap:wrap;gap:10px;margin:0 0 10px;align-items:flex-end}.pfl{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mut,#667)}.pfl select,.pfl input{width:auto;min-height:36px;font-size:14px;max-width:240px}
 .chip{border-radius:99px;min-height:34px;padding:4px 12px;font-size:13.5px;font-weight:500}.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .tbl{width:100%;border-collapse:collapse;font-size:14.5px}
 .tbl th{text-align:left;font-weight:600;color:var(--mut);font-size:13px;padding:8px 10px;border-bottom:1px solid var(--pl2);white-space:nowrap}
@@ -230,7 +230,7 @@ let VC='';try{VC=localStorage.getItem('erp-vc')||''}catch{}
 const BC=()=>VC||SET.base||'INR';
 const rate=c=>N(SET.rates?.[c])||1;
 const fxOf=d=>N(d.fx)||rate(d.currency||BC());
-const toB=(a,d)=>N(a)/fxOf(d)*rate(BC());
+const toB=(a,d)=>(d.currency||SET.base||'INR')===BC()?N(a):N(a)/fxOf(d)*rate(BC());
 const conv=(a,f,t)=>!f||!t||f===t?N(a):N(a)/rate(f)*rate(t);
 const COLS=['customers','partners','products','enquiries','quotes','orders','invoices','pos','bills','projects','shipments','payments','expenses','banks','journals','accounts','docs'];
 const D=Object.fromEntries(COLS.map(c=>[c,[]]));
@@ -596,11 +596,17 @@ function list(c){const s=S[c],stf=s.stf||(r=>r.status);let rows=D[c].slice();
  if(c==='accounts')return coa();
  if(s.st&&FL!=='All')rows=rows.filter(r=>stf(r)===FL);
  if(Q){const q=Q.toLowerCase();rows=rows.filter(r=>(JSON.stringify(r)+' '+party(r)).toLowerCase().includes(q))}
+ let pbar='';if(c==='payments'){const pk=r=>r.partner?'s:'+r.partner:r.customer?'c:'+r.customer:'';const ps=[...new Set(D.payments.map(pk).filter(Boolean))].map(k=>[k,k[0]==='s'?nm('partners',k.slice(2)):nm('customers',k.slice(2))]).sort((a,b)=>String(a[1]).localeCompare(String(b[1])));
+  if(PFL.party)rows=rows.filter(r=>pk(r)===PFL.party);if(PFL.bank)rows=rows.filter(r=>(r.bank||'cash')===PFL.bank);if(PFL.from)rows=rows.filter(r=>String(r.date||'')>=PFL.from);if(PFL.to)rows=rows.filter(r=>String(r.date||'')<=PFL.to);
+  if(PFL.link==='po')rows=rows.filter(r=>r.po);else if(PFL.link==='bill')rows=rows.filter(r=>r.bill||r.invoice);else if(PFL.link==='none')rows=rows.filter(r=>!r.po&&!r.bill&&!r.invoice&&!r.order);
+  const sum=dirs=>rows.filter(r=>dirs.includes(r.dir)).reduce((t,r)=>t+toB(r.amount,r),0);const inn=sum(['Received','Refund from supplier']),out=sum(['Paid','Refund to customer']);
+  const sel=(id,lab,opts,v)=>`<label class=pfl><span>${lab}</span><select id=${id}>${opts.map(o=>`<option value="${esc(o[0])}"${o[0]===v?' selected':''}>${esc(o[1])}</option>`).join('')}</select></label>`;
+  pbar=`<div class="tools pfbar">${sel('pf_party','Party',[['','All parties'],...ps],PFL.party)}${sel('pf_bank','Bank',[['','All'],...D.banks.map(b=>[b.id,b.name]),['cash','Cash / no bank']],PFL.bank)}${sel('pf_link','Linked to',[['','Anything'],['po','A purchase order'],['bill','A bill or invoice'],['none','Nothing (advance on account)']],PFL.link)}<label class=pfl><span>From</span><input type=date id=pf_from value="${esc(PFL.from)}"></label><label class=pfl><span>To</span><input type=date id=pf_to value="${esc(PFL.to)}"></label>${PFL.party||PFL.bank||PFL.from||PFL.to||PFL.link?'<button class=sm id=pf_clr>Clear filters</button>':''}</div><p class=mut style="margin:-4px 0 10px">Shown: money in <b>${esc(fm(inn,BC()))}</b> · money out <b>${esc(fm(out,BC()))}</b> · net <b>${esc(fm(inn-out,BC()))}</b></p>`}
  rows.sort(s.name?(a,b)=>String(a.name||'').localeCompare(String(b.name||'')):(a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.no||'').localeCompare(String(a.no||'')));
  const chips=s.st?`<div class=chips>${['All',...s.st].map(x=>`<button class="chip ${x===FL?'on':''}" data-fl="${esc(x)}">${esc(x)} <span class=mut>${x==='All'?D[c].length:D[c].filter(r=>stf(r)===x).length}</span></button>`).join('')}</div>`:'';
  if(!D[c].length)return chips+`<div class=empty>${db&&!loaded.has(c)?'Loading…':`${icon(c)}<b>No ${esc(s.t.toLowerCase())} yet</b><span>${esc((HELP[c]||[''])[0])}</span><button class=pri data-new="${c}">New ${esc(s.one.toLowerCase())}</button>`}</div>`;
  if(c==='projects'&&PV==='board'&&!Q&&FL==='All')return board();
- return chips+`<div class=scroll><table class="tbl stack"><thead><tr>${s.cols.map(x=>`<th class="${x[2]||''}">${esc(x[0])}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(r=>`<tr data-id="${esc(r.id)}">${s.cols.map(x=>`<td class="${x[2]||''}">${x[1](r)}</td>`).join('')}<td><div class=acts>${['partners','customers'].includes(c)?'':`<button class=sm data-edit="${c}:${esc(r.id)}">Edit</button>`}${s.acts?s.acts(r).slice(0,['pos','bills','partners','customers','invoices'].includes(c)?3:2).map((a,i)=>`<button class=sm data-a=${i}>${esc(a[0])}</button>`).join(''):''}</div></td></tr>`).join('')||`<tr><td colspan=9 class=mut>Nothing matches.</td></tr>`}</tbody></table></div><p class=mut>${rows.length} shown</p>`}
+ return chips+pbar+`<div class=scroll><table class="tbl stack"><thead><tr>${s.cols.map(x=>`<th class="${x[2]||''}">${esc(x[0])}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(r=>`<tr data-id="${esc(r.id)}">${s.cols.map(x=>`<td class="${x[2]||''}">${x[1](r)}</td>`).join('')}<td><div class=acts>${['partners','customers'].includes(c)?'':`<button class=sm data-edit="${c}:${esc(r.id)}">Edit</button>`}${s.acts?s.acts(r).slice(0,['pos','bills','partners','customers','invoices'].includes(c)?3:2).map((a,i)=>`<button class=sm data-a=${i}>${esc(a[0])}</button>`).join(''):''}</div></td></tr>`).join('')||`<tr><td colspan=9 class=mut>Nothing matches.</td></tr>`}</tbody></table></div><p class=mut>${rows.length} shown</p>`}
 function board(){return `<div class=board>${ST.stg.map(st=>{const ps=D.projects.filter(p=>(p.stage||'Design')===st);return `<div class=bc><h3>${esc(st)}<span class=mut>${ps.length}</span></h3>${ps.map(p=>`<div class=card data-tilt=8 data-open="projects:${esc(p.id)}"><b>${esc(p.name)}</b><span class=mut>${esc(party(p))}${p.site?' · '+esc(p.site):''}</span><div class=mut>${esc([nm('partners',p.fabricator),nm('partners',p.erector)].filter(Boolean).join(' / '))}</div><div class=prog><i style="width:${Math.min(100,N(p.progress))}%"></i></div><div class=mut>${esc(N(p.progress))}%${p.end?' · due '+esc(fdate(p.end)):''}</div></div>`).join('')}</div>`}).join('')}</div>`}
 function coa(){const A=ACC(),to=today();return `<p class=mut>Standard accounts are built in. Add your own with New account; bank accounts appear automatically.</p><div class=scroll><table class="tbl stack"><thead><tr><th>Code</th><th>Account</th><th>Type</th><th class=n>Balance (${esc(BC())})</th></tr></thead><tbody>${A.map(a=>{const b=balOf(a.code,to),own=D.accounts.find(x=>x.code===a.code);return `<tr ${own?`data-id="${esc(own.id)}"`:''}><td>${a.bank?'':esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(a.type)}</td><td class=n><a href="#reports" data-gl="${esc(a.code)}">${fmtN(['Asset','Expense'].includes(a.type)?b:-b)}</a></td></tr>`}).join('')}</tbody></table></div>`}
 const bars=(rows,c,hot)=>{const mx=Math.max(1,...rows.map(r=>Math.abs(r[1])));return rows.map((r,i)=>`<div class=br><span>${esc(r[0])}</span><div class=trk><i class="${hot&&hot(i)?'hot':''}" style="width:${Math.abs(r[1])/mx*100}%"></i></div><b class=n>${fm(r[1],c)}</b></div>`).join('')};
@@ -633,7 +639,8 @@ function dash(){const t=today(),F0=fy0(),y=fyFull(t),mo=t.slice(0,7),b=BC(),inv=
  <section class=panel data-tilt=3><h2>Shipments on the way</h2>${ship.map(s=>li('shipments',s,`${esc(s.no)} · ${esc(party(s))} <span class=mut>${esc(s.pod||'')}</span>`,`${tag(s.status)} ${esc(fdate(s.eta))}`)).join('')||none('No open shipments.')}</section>
  <section class=panel data-tilt=3><h2>Low stock</h2>${low.map(p=>li('products',p,esc(p.name),`${esc(N(p.stock))} / ${esc(N(p.reorder))} ${esc(p.unit||'')}`)).join('')||none('All stocked items are above reorder level.')}</section></div>`}
 /* ---------- documents ---------- */
-let AS=null,DC='All';
+let AS=null,DC='All',PFL={party:'',bank:'',from:'',to:'',link:''};
+$('#view').addEventListener('change',e=>{const t=e.target;if(!t.id||!t.id.startsWith('pf_'))return;PFL[t.id.slice(3)]=t.value;render()});$('#view').addEventListener('click',e=>{if(e.target.id==='pf_clr'){PFL={party:'',bank:'',from:'',to:'',link:''};render()}});
 const DSEC=['Customer orders','Third party contracts','Company and statutory','Other'];
 const DCAT=['Purchase order','Sales order','Proforma invoice','Invoice','Payment','Drawing','Export / LUT','Correspondence','Other'];
 const gml=q=>'https://mail.google.com/mail/?authuser=nilenadicultura@gmail.com#search/'+encodeURIComponent(q);
